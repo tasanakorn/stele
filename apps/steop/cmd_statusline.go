@@ -5,12 +5,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tasanakorn/stele/apps/steop/internal/client"
 	"github.com/tasanakorn/stele/apps/steop/internal/datadir"
 	"github.com/tasanakorn/stele/apps/steop/internal/store"
 )
+
+// telemetryThrottle bounds how often the statusline publishes a telemetry
+// snapshot to the mesh, per session (PRD-028). The statusline fires after every
+// assistant message (debounced ~300ms); this collapses publishes to ~2/min.
+const telemetryThrottle = 30 * time.Second
+
+// telemetryThrottleKey is the per-session storage KV key holding the Unix
+// timestamp of the last successful telemetry publish.
+const telemetryThrottleKey = "telemetry:last_publish"
 
 // ANSI escape sequences used by the statusline renderer. One-shot print only —
 // no cursor manipulation, no alternate screen.
@@ -119,6 +130,75 @@ func runStatusline(args []string) {
 		}
 	}
 	fmt.Println(line2)
+
+	// Best-effort, off the critical path: publish a throttled telemetry
+	// snapshot to the mesh. Runs after both lines are printed and swallows
+	// every error so it can never affect what the user sees.
+	emitTelemetry(c, sess, status)
+}
+
+// emitTelemetry publishes a throttled session telemetry snapshot to the stylos
+// mesh via stele-server (PRD-028). It is strictly best-effort: it returns early
+// (never errors out) when there is no session payload, no client, no local DB,
+// or the per-session throttle window has not elapsed. The client uses a tight
+// timeout, so a slow/absent server cannot stall the render.
+func emitTelemetry(c *client.Client, sess *Session, status *store.Status) {
+	if c == nil || sess == nil || sess.SessionID == "" {
+		return
+	}
+	path, err := datadir.DBPath()
+	if err != nil {
+		return
+	}
+	db, err := store.OpenIfExists(path)
+	if err != nil || db == nil {
+		// Absent DB: do not cold-create it just to publish telemetry.
+		return
+	}
+	defer db.Close()
+
+	ctx := context.Background()
+	id, err := resolveStatuslineSession(ctx, db, c, "", sess)
+	if err != nil {
+		return
+	}
+
+	// Throttle gate: at most one publish per telemetryThrottle per session.
+	if blob, err := db.StorageGet(ctx, id, telemetryThrottleKey); err == nil && blob != nil {
+		if last, perr := strconv.ParseInt(strings.TrimSpace(blob.Content), 10, 64); perr == nil {
+			if time.Since(time.Unix(last, 0)) < telemetryThrottle {
+				return
+			}
+		}
+	}
+
+	req := client.TelemetryRequest{
+		SessionID:  id.SessionID,
+		Host:       id.Host,
+		ProjectDir: id.ProjectDir,
+	}
+	if sess.Model != nil {
+		req.Model = sess.Model.ID
+	}
+	if status != nil {
+		req.Phase = status.Phase
+		req.Mode = status.Mode
+	}
+	if sess.ContextWindow != nil {
+		req.ContextWindow = sess.ContextWindow
+	}
+	if sess.Cost != nil {
+		req.Cost = sess.Cost
+	}
+	if sess.RateLimits != nil {
+		req.RateLimits = sess.RateLimits
+	}
+
+	if err := c.Telemetry(req); err != nil {
+		// Swallow: the next gate-clearing render is the retry.
+		return
+	}
+	_, _ = db.StoragePut(ctx, id, telemetryThrottleKey, strconv.FormatInt(time.Now().Unix(), 10))
 }
 
 // loadStatuslineStatus opens the DB lazily via OpenIfExists (§4.9): if the DB

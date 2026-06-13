@@ -49,6 +49,7 @@ Forward-looking design docs. Filename convention: `prd-NNN-<slug>.md`. Numbers a
 | [prd-025-brief-fields-karpathy](prd/prd-025-brief-fields-karpathy.md)            | Implemented v0.19.1 | Karpathy-aligned Brief fields (Assumptions, Success criteria) for /steop:st-prd and /steop:st-lite. |
 | [prd-026-karpathy-pipeline-skills](prd/prd-026-karpathy-pipeline-skills.md)      | Implemented v0.19.2 | Karpathy alignment for /steop:st-flow and 5 standalone phase skills; adds 3 new override blocks.    |
 | [prd-027-postal-mailbox](prd/prd-027-postal-mailbox.md)                          | Implemented v0.20.0 | Decentralized per-node mailbox: store mail at the destination node, attention envelope, zenoh deliver + origin-outbox retry. |
+| [prd-028-statusline-telemetry-stylos](prd/prd-028-statusline-telemetry-stylos.md) | Implemented v0.21.0 | Throttled statusline telemetry: steop posts session quota/cost/context to a new `steop.telemetry` RPC; stele-server publishes to `…/telemetry/{session_id}` on the mesh. |
 
 ## Stele server (`stele/`)
 

@@ -11,10 +11,31 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tower_http::cors::CorsLayer;
 
+#[cfg(feature = "stylos")]
+use std::sync::Arc;
+
 use crate::db::{self, DbPool};
 use crate::serde_helpers::string_or_string_vec_opt;
 
-pub fn router(db: DbPool) -> Router {
+/// Shared state for the steop RPC router. Carries the DB pool plus — when the
+/// mesh is compiled in — the live stylos session, so `steop.telemetry` can
+/// publish on the client's behalf (PRD-028).
+#[derive(Clone)]
+struct SteopState {
+    db: DbPool,
+    #[cfg(feature = "stylos")]
+    stylos: Option<Arc<crate::stylos_module::StylosStatusSource>>,
+}
+
+pub fn router(
+    db: DbPool,
+    #[cfg(feature = "stylos")] stylos: Option<Arc<crate::stylos_module::StylosStatusSource>>,
+) -> Router {
+    let state = SteopState {
+        db,
+        #[cfg(feature = "stylos")]
+        stylos,
+    };
     Router::new()
         .route("/steop.mailbox.send", post(mailbox_send))
         .route("/steop.mailbox.list", post(mailbox_list))
@@ -23,7 +44,8 @@ pub fn router(db: DbPool) -> Router {
         .route("/steop.mailbox.archive", post(mailbox_archive))
         .route("/steop.mailbox.update_meta", post(mailbox_update_meta))
         .route("/steop.notify", post(notify_handler))
-        .with_state(db)
+        .route("/steop.telemetry", post(telemetry_handler))
+        .with_state(state)
         .layer(CorsLayer::permissive())
 }
 
@@ -197,7 +219,7 @@ fn compose_id(p: &ParsedId) -> String {
     }
 }
 
-async fn mailbox_send(State(db): State<DbPool>, Json(req): Json<MailboxSendReq>) -> Response {
+async fn mailbox_send(State(state): State<SteopState>, Json(req): Json<MailboxSendReq>) -> Response {
     let caller = match parse_id(&req.id) {
         Ok(p) => p,
         Err(e) => return err400(format!("id: {}", e)),
@@ -226,7 +248,7 @@ async fn mailbox_send(State(db): State<DbPool>, Json(req): Json<MailboxSendReq>)
     let mail_uid = ulid::Ulid::new().to_string();
     let attention = req.attention.filter(|s| !s.trim().is_empty());
 
-    let conn = db.lock().await;
+    let conn = state.db.lock().await;
     match db::mailbox_inbox_upsert(
         &conn,
         &mail_uid,
@@ -248,7 +270,7 @@ async fn mailbox_send(State(db): State<DbPool>, Json(req): Json<MailboxSendReq>)
     }
 }
 
-async fn mailbox_list(State(db): State<DbPool>, Json(req): Json<MailboxListReq>) -> Response {
+async fn mailbox_list(State(state): State<SteopState>, Json(req): Json<MailboxListReq>) -> Response {
     let caller = match parse_id(&req.id) {
         Ok(p) => p,
         Err(e) => return err400(format!("id: {}", e)),
@@ -275,18 +297,18 @@ async fn mailbox_list(State(db): State<DbPool>, Json(req): Json<MailboxListReq>)
         .map(|a| vec![a])
         .unwrap_or_default();
 
-    let conn = db.lock().await;
+    let conn = state.db.lock().await;
     match db::mailbox_inbox_list(&conn, &to.project_dir, &aliases, &statuses) {
         Ok(messages) => Json(json!({ "messages": messages })).into_response(),
         Err(e) => err500(e),
     }
 }
 
-async fn mailbox_get(State(db): State<DbPool>, Json(req): Json<MailboxRowReq>) -> Response {
+async fn mailbox_get(State(state): State<SteopState>, Json(req): Json<MailboxRowReq>) -> Response {
     if let Err(e) = parse_id(&req.id) {
         return err400(format!("id: {}", e));
     }
-    let conn = db.lock().await;
+    let conn = state.db.lock().await;
     match db::mailbox_inbox_get(&conn, req.message_id) {
         Ok(Some(row)) => Json(row).into_response(),
         Ok(None) => not_found(),
@@ -294,11 +316,11 @@ async fn mailbox_get(State(db): State<DbPool>, Json(req): Json<MailboxRowReq>) -
     }
 }
 
-async fn mailbox_read(State(db): State<DbPool>, Json(req): Json<MailboxRowReq>) -> Response {
+async fn mailbox_read(State(state): State<SteopState>, Json(req): Json<MailboxRowReq>) -> Response {
     if let Err(e) = parse_id(&req.id) {
         return err400(format!("id: {}", e));
     }
-    let conn = db.lock().await;
+    let conn = state.db.lock().await;
     match db::mailbox_inbox_read(&conn, req.message_id) {
         Ok(db::MailboxTransition::Ok) => {
             Json(json!({ "message_id": req.message_id, "status": "READ" })).into_response()
@@ -313,13 +335,13 @@ async fn mailbox_read(State(db): State<DbPool>, Json(req): Json<MailboxRowReq>) 
 }
 
 async fn mailbox_update_meta(
-    State(db): State<DbPool>,
+    State(state): State<SteopState>,
     Json(req): Json<MailboxUpdateMetaReq>,
 ) -> Response {
     if let Err(e) = parse_id(&req.id) {
         return err400(format!("id: {}", e));
     }
-    let mut conn = db.lock().await;
+    let mut conn = state.db.lock().await;
     match db::mailbox_inbox_update_meta(&mut conn, req.message_id, req.meta_patch) {
         Ok(Some(row)) => Json(row).into_response(),
         Ok(None) => not_found(),
@@ -327,11 +349,11 @@ async fn mailbox_update_meta(
     }
 }
 
-async fn mailbox_archive(State(db): State<DbPool>, Json(req): Json<MailboxRowReq>) -> Response {
+async fn mailbox_archive(State(state): State<SteopState>, Json(req): Json<MailboxRowReq>) -> Response {
     if let Err(e) = parse_id(&req.id) {
         return err400(format!("id: {}", e));
     }
-    let conn = db.lock().await;
+    let conn = state.db.lock().await;
     match db::mailbox_inbox_archive(&conn, req.message_id) {
         Ok(db::MailboxTransition::Ok) => Json(json!({
             "message_id": req.message_id,
@@ -347,7 +369,7 @@ async fn mailbox_archive(State(db): State<DbPool>, Json(req): Json<MailboxRowReq
     }
 }
 
-async fn notify_handler(State(_db): State<DbPool>, Json(req): Json<NotifyReq>) -> Response {
+async fn notify_handler(State(_state): State<SteopState>, Json(req): Json<NotifyReq>) -> Response {
     #[cfg(feature = "desktop")]
     {
         let notification = crate::notify::NotificationRequest {
@@ -367,6 +389,50 @@ async fn notify_handler(State(_db): State<DbPool>, Json(req): Json<NotifyReq>) -
         (
             StatusCode::NOT_IMPLEMENTED,
             Json(json!({ "error": "notify unavailable in headless mode" })),
+        )
+            .into_response()
+    }
+}
+
+/// PRD-028: publish a session telemetry snapshot to the stylos mesh on the
+/// client's behalf. The body is the statusline payload forwarded verbatim; only
+/// `session_id` is inspected (it becomes the key leaf and must be a UUID). The
+/// whole body is re-serialized and `put` under
+/// `stylos/{realm}/stele/{instance}/telemetry/{session_id}`. Publish-only,
+/// droppable, no persistence. Gated on the mesh being compiled in and live.
+async fn telemetry_handler(State(state): State<SteopState>, Json(body): Json<Value>) -> Response {
+    #[cfg(feature = "stylos")]
+    {
+        let session_id = match body.get("session_id").and_then(|v| v.as_str()) {
+            Some(s) if UUID_RE.is_match(s) => s.to_string(),
+            Some(_) => return err400("session_id must be a canonical UUID"),
+            None => return err400("session_id is required"),
+        };
+        let stylos = match state.stylos.as_ref() {
+            Some(s) => s,
+            None => {
+                return (
+                    StatusCode::NOT_IMPLEMENTED,
+                    Json(json!({ "error": "telemetry unavailable: stylos disabled" })),
+                )
+                    .into_response()
+            }
+        };
+        let payload = match serde_json::to_vec(&body) {
+            Ok(p) => p,
+            Err(e) => return err500(e),
+        };
+        match stylos.publish_telemetry(&session_id, &payload).await {
+            Ok(()) => (StatusCode::NO_CONTENT, Json(json!({}))).into_response(),
+            Err(e) => err500(e),
+        }
+    }
+    #[cfg(not(feature = "stylos"))]
+    {
+        let _ = (state, body);
+        (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(json!({ "error": "telemetry unavailable: stylos not compiled" })),
         )
             .into_response()
     }

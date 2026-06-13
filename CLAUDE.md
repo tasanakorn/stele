@@ -140,7 +140,7 @@ JSON API mounted at `/api/v1` alongside the MCP endpoint. CORS enabled. Covers f
 
 ### Steop RPC identity (load-bearing constraint)
 
-Since **v0.16.0 (PRD-020)** the server-side steop surface is narrowed to mailbox + notify only: `POST /api/v1/steop/mailbox.*` and `POST /api/v1/steop/notify`. Session KV, project KV, phase state, storage, event log, and session lifecycle moved to a **local SQLite DB** at `~/.local/share/steop/steop.db` (override via `STEOP_DB`), managed by `apps/steop/internal/store`. `steop_mailbox` is the only surviving `steop_*` table on stele-server.
+Since **v0.16.0 (PRD-020)** the server-side steop surface is narrowed to mailbox + notify + telemetry: `POST /api/v1/steop/mailbox.*`, `POST /api/v1/steop/notify`, and `POST /api/v1/steop/telemetry` (publish-only to the stylos mesh, v0.21.0 / PRD-028). Session KV, project KV, phase state, storage, event log, and session lifecycle moved to a **local SQLite DB** at `~/.local/share/steop/steop.db` (override via `STEOP_DB`), managed by `apps/steop/internal/store`. `steop_mailbox` is the only surviving `steop_*` table on stele-server.
 
 The composite SSH/SCP-style `id` string remains the shared identity convention used by both stele-server (mailbox addressing) and the local SQLite layer:
 

@@ -125,7 +125,14 @@ async fn run_server(
         let app = axum::Router::new()
             .nest_service(&mcp_path, mcp_with_auth)
             .nest("/api", api::router(api_state))
-            .nest("/api/v1/steop", steop_api::router(pool.clone()))
+            .nest(
+                "/api/v1/steop",
+                steop_api::router(
+                    pool.clone(),
+                    #[cfg(feature = "stylos")]
+                    stylos_status_for_api.clone(),
+                ),
+            )
             .layer(axum::middleware::from_fn_with_state(
                 auth_state.clone(),
                 auth::auth_layer,
