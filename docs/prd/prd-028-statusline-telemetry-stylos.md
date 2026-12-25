@@ -7,7 +7,7 @@
 
 > **Builds on [PRD-022](prd-022-stylos-in-stele-server.md) (v0.17.0) and [PRD-027](prd-027-postal-mailbox.md) (v0.20.0).** PRD-022 embedded a long-lived zenoh peer inside stele-server under `stylos/{realm}/stele/{instance}/*` and published a `heartbeat` leaf; PRD-027 added the `mailbox/*` queryables on that same session. This PRD adds one more **publish-only** leaf — `telemetry/{session_id}` — fed by a new `steop.telemetry` REST RPC, so the steop Go client (which has no zenoh) can place session quota/cost telemetry onto the mesh through the host's existing node.
 
-> **Implementation status (v0.21.0).** Landed as specified. The `steop_api` router now carries a `SteopState { db, stylos }` (the six existing handlers moved to it mechanically); `steop.telemetry` validates `session_id` as a UUID and calls `StylosStatusSource::publish_telemetry`, which `put`s the verbatim body under `…/telemetry/{session_id}` with `CongestionControl::Drop`. The statusline emits after rendering, gated by a per-session `telemetry:last_publish` timestamp in `steop_storage_session` (30 s), via `client.Telemetry` on a 500 ms context timeout. One deviation from §4.3: the request omits `instance` — the server's own `instance` is authoritative for the key, so a client-supplied value would be redundant and potentially wrong. Verified by curl smoke test (204 on valid UUID + live mesh, 400 on bad/missing `session_id`, 501 when `stylos` is absent); `steop.notify` still returns its prior code, confirming the state refactor is behaviour-preserving. **Pending validation:** a mesh subscriber actually reading the `telemetry/*` values (no consumer ships in this PRD — §2).
+> **Implementation status (v0.21.0).** Landed as specified. The `steop_api` router now carries a `SteopState { db, stylos }` (the six existing handlers moved to it mechanically); `steop.telemetry` validates `session_id` as a UUID and calls `StylosStatusSource::publish_telemetry`, which `put`s the verbatim body under `…/telemetry/{session_id}` with `CongestionControl::Drop`. The statusline emits after rendering, gated by a per-session `telemetry:last_publish` timestamp in `steop_storage_session` (10 s), via `client.Telemetry` on a 500 ms context timeout. (The throttle was 30 s up to steop v0.22.1 and is 10 s since v0.22.2, for fresher quota/cost; it is a single constant.) One deviation from §4.3: the request omits `instance` — the server's own `instance` is authoritative for the key, so a client-supplied value would be redundant and potentially wrong. Verified by curl smoke test (204 on valid UUID + live mesh, 400 on bad/missing `session_id`, 501 when `stylos` is absent); `steop.notify` still returns its prior code, confirming the state refactor is behaviour-preserving. **Pending validation:** a mesh subscriber actually reading the `telemetry/*` values (no consumer ships in this PRD — §2).
 
 ---
 
@@ -15,7 +15,7 @@
 
 1. **Publish per-session telemetry to the stylos mesh.** Each statusline render carries quota (`rate_limits.five_hour` + `seven_day`), `cost`, `context_window`, and session identity. This PRD lands that snapshot on the mesh at `stylos/{realm}/stele/{instance}/telemetry/{session_id}`, sourced from the **statusline** payload — the only Claude Code surface that delivers `rate_limits` and `cost` at all.
 2. **The server publishes on behalf of the client.** steop POSTs a new `steop.telemetry` RPC; stele-server `put`s to the mesh using its existing per-host zenoh session. The Go binary never opens a zenoh peer — identity, transport, and lifecycle are inherited from the node that already runs heartbeat + mailbox.
-3. **Throttle at the origin.** The statusline fires after every assistant message (debounced ~300 ms); a render-frequency publish would flood the mesh. A local gate collapses publishes to **at most one per 30 s per session**.
+3. **Throttle at the origin.** The statusline fires after every assistant message (debounced ~300 ms); a render-frequency publish would flood the mesh. A local gate collapses publishes to **at most one per 10 s per session**.
 4. **Never delay rendering.** Telemetry is best-effort and off the critical path: it fires only when the throttle gate passes, uses a tight timeout, and swallows every error. A down server or disabled mesh leaves the statusline output byte-for-byte unchanged.
 
 ## 2. Non-goals
@@ -55,7 +55,7 @@ steop has no zenoh peer and should not grow one — opening a transient session 
 ```
 Claude Code ──stdin JSON──▶ steop statusline (render path)
                                │  1. render line1/line2 (unchanged, always)
-                               │  2. throttle gate (§4.2): pass at most 1/30s/session
+                               │  2. throttle gate (§4.2): pass at most 1/10s/session
                                │  3. POST /api/v1/steop/steop.telemetry  (tight timeout, §4.6)
                                ▼
                           stele-server steop_api
@@ -73,10 +73,10 @@ The render (step 1) is unconditional and synchronous. Steps 2–3 are a best-eff
 The statusline persists a per-session "last published" Unix timestamp in steop's local store via the existing storage KV (`internal/store`, the same surface PRD-005 uses), keyed `telemetry:last_publish` under the session's identity. On each render:
 
 1. `OpenIfExists` the local DB. If absent (`db == nil`), **skip** publishing — never cold-create the DB for telemetry alone (mirrors the statusline status path, `cmd_statusline.go:127`).
-2. Read `telemetry:last_publish`. If `now - last < 30s`, skip.
+2. Read `telemetry:last_publish`. If `now - last < 10s`, skip.
 3. Otherwise publish (§4.3), and on a successful POST write `telemetry:last_publish = now`.
 
-The gate is per-session (keyed under the resolved identity), so concurrent sessions on one host throttle independently. 30 s is a constant (`telemetryThrottle`), chosen so a busy session emits ~2/min — enough to track quota burn, cheap on the mesh.
+The gate is per-session (keyed under the resolved identity), so concurrent sessions on one host throttle independently. 10 s is a constant (`telemetryThrottle`), chosen so a busy session emits ~6/min — fresh enough to track quota burn, still cheap on the mesh.
 
 **Alternative considered:** a process-global file-mtime gate (one timestamp for the whole host). Rejected: it would let one chatty session starve another's telemetry, and the store already keys cleanly by session.
 
@@ -185,7 +185,7 @@ The handler is gated on the **`stylos`** feature (on by default in both `desktop
 
 - Configure `steop statusline`, drive one assistant message → **verify:** line1/line2 render identically to pre-change output (telemetry is invisible to stdout).
 - After a render with `rate_limits` present, query the mesh (`stele stylos` peer or `zenoh` GET on `stylos/{realm}/stele/*/telemetry/*`) → **verify:** a JSON value exists at `…/telemetry/{session_id}` with `rate_limits.five_hour.used_percentage`, `cost.total_cost_usd`, and `context_window` matching the rendered values.
-- Trigger two renders <30 s apart for the same session, count `steop.telemetry` POSTs (server log) → **verify:** exactly one publish; the second is gated.
+- Trigger two renders <10 s apart for the same session, count `steop.telemetry` POSTs (server log) → **verify:** exactly one publish; the second is gated.
 - Trigger renders for two sessions on one host → **verify:** two distinct `…/telemetry/{session_id}` keys, neither clobbering the other.
 - Run with `--no-stylos` → **verify:** `steop.telemetry` returns `501`, statusline still renders, no error surfaces to the user.
 - Stop stele-server, drive a render → **verify:** render completes within normal latency (POST times out at ~500 ms, swallowed); no stderr noise.
