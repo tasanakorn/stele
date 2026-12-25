@@ -450,7 +450,7 @@ Fire-and-forget local OS notification. Desktop builds render via system notifica
 | ----------------- | -------------------------------------------------------------------- | --------------- |
 | `steop.telemetry` | statusline payload, verbatim — `{session_id, host?, project_dir?, model?, phase?, mode?, context_window?, cost?, rate_limits?}` | 204 / 400 / 501 |
 
-Publish-only session telemetry ([PRD-028](../prd/prd-028-statusline-telemetry-stylos.md), v0.21.0). The server validates `session_id` as a canonical UUID (else `400`) and `put`s the body verbatim onto the stylos mesh at `stylos/{realm}/stele/{instance}/telemetry/{session_id}` (last-value, droppable). Returns `204` on a successful publish, `501` when the mesh is disabled or not compiled (`--no-stylos` / non-stylos build). The `rate_limits`/`cost`/`context_window` sub-objects are forwarded as opaque JSON — the server never reads inside them. Emitted by `steop statusline`, throttled to ~one publish per 30 s per session. Nothing subscribes yet.
+Publish-only session telemetry ([PRD-028](../prd/prd-028-statusline-telemetry-stylos.md), v0.21.0). The server validates `session_id` as a canonical UUID (else `400`) and `put`s the body verbatim onto the stylos mesh at `stylos/{realm}/stele/{instance}/telemetry/{session_id}` (last-value, droppable). Returns `204` on a successful publish, `501` when the mesh is disabled or not compiled (`--no-stylos` / non-stylos build). The `rate_limits`/`cost`/`context_window` sub-objects are forwarded as opaque JSON — the server never reads inside them. Emitted by `steop statusline`, throttled to ~one publish per 10 s per session. Nothing subscribes yet.
 
 ### Steop response types
 

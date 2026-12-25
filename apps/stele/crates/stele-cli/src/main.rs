@@ -131,6 +131,13 @@ enum Commands {
         #[command(subcommand)]
         command: commands::mail::MailCommands,
     },
+
+    #[cfg(feature = "mail")]
+    #[command(about = "Stylos interconnect (status/nodes)")]
+    Stylos {
+        #[command(subcommand)]
+        command: commands::stylos::StylosCommands,
+    },
 }
 
 #[derive(Subcommand)]
@@ -340,6 +347,24 @@ fn main() {
         std::process::exit(code);
     }
 
+    #[cfg(feature = "mail")]
+    if let Commands::Stylos { command } = cli.command {
+        let realm = std::env::var("STELE_STYLOS_REALM").unwrap_or_else(|_| "dev".to_string());
+        let conn = commands::mail::MailConn {
+            host: host.clone(),
+            zenoh_endpoint,
+            realm,
+        };
+        let code = match tokio::runtime::Runtime::new() {
+            Ok(rt) => rt.block_on(commands::stylos::run_stylos(command, conn, cli.json)),
+            Err(e) => {
+                eprintln!("failed to start runtime: {e}");
+                1
+            }
+        };
+        std::process::exit(code);
+    }
+
     let client = SteleClient::new(url, key).with_host(host);
     let json = cli.json;
 
@@ -535,5 +560,8 @@ fn main() {
 
         #[cfg(feature = "mail")]
         Commands::Mail { .. } => unreachable!(),
+
+        #[cfg(feature = "mail")]
+        Commands::Stylos { .. } => unreachable!(),
     }
 }

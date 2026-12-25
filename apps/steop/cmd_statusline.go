@@ -16,8 +16,8 @@ import (
 
 // telemetryThrottle bounds how often the statusline publishes a telemetry
 // snapshot to the mesh, per session (PRD-028). The statusline fires after every
-// assistant message (debounced ~300ms); this collapses publishes to ~2/min.
-const telemetryThrottle = 30 * time.Second
+// assistant message (debounced ~300ms); this collapses publishes to ~6/min.
+const telemetryThrottle = 10 * time.Second
 
 // telemetryThrottleKey is the per-session storage KV key holding the Unix
 // timestamp of the last successful telemetry publish.

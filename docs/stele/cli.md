@@ -196,6 +196,28 @@ Delete a relation.
 stele graph relations delete --from ServiceA --to ServiceB --type depends_on --scope myproject
 ```
 
+## Stylos Commands
+
+Inspect the stylos interconnect: the zenoh network between stele-server nodes. These commands open a short-lived zenoh connection to the local node (default `tcp/127.0.0.1:31747`, override with `--zenoh-endpoint`), like `stele mail`. They do not use the REST API. The realm comes from `STELE_STYLOS_REALM` (default `dev`) and must match the server's realm.
+
+### stele stylos status
+
+Show the realm, the endpoint, the number of visible nodes, and this machine's node. The local node is the one whose `mailbox_host` matches `STELE_HOST`, or the resolved host when it is not set.
+
+```
+stele stylos status
+```
+
+### stele stylos nodes
+
+List every node in the realm that answers. The local node is marked with `*`.
+
+```
+stele stylos nodes
+```
+
+Exit code is `1` when the local node cannot be reached.
+
 ## Config Commands
 
 ### stele config init
