@@ -190,6 +190,36 @@ func TestFormatStatuslineLine1_RateLimitsBeatsCost(t *testing.T) {
 	}
 }
 
+func TestFormatStatuslineLine1_RateLimitsWeekOnly(t *testing.T) {
+	for _, in := range []string{
+		`{"cost":{"total_cost_usd":9.99},"rate_limits":{"seven_day":{"used_percentage":40}}}`,
+		`{"cost":{"total_cost_usd":9.99},"rate_limits":{"five_hour":null,"seven_day":{"used_percentage":40}}}`,
+		`{"cost":{"total_cost_usd":9.99},"rate_limits":{"five_hour":{},"seven_day":{"used_percentage":40}}}`,
+	} {
+		s, ok := parseSession(strings.NewReader(in))
+		if !ok {
+			t.Fatalf("parse failed: %s", in)
+		}
+		got := formatStatuslineLine1(s, true)
+		if !strings.Contains(got, "7d:40%") {
+			t.Errorf("expected '7d:40%%', got: %q", got)
+		}
+		if strings.Contains(got, "5h:") || strings.Contains(got, "$9.99") {
+			t.Errorf("expected no 5h and no cost, got: %q", got)
+		}
+	}
+}
+
+func TestFormatStatuslineLine1_EmptyRateLimitsFallsBackToCost(t *testing.T) {
+	s, ok := parseSession(strings.NewReader(`{"cost":{"total_cost_usd":1.234},"rate_limits":{}}`))
+	if !ok {
+		t.Fatal("parse failed")
+	}
+	if got := formatStatuslineLine1(s, true); !strings.Contains(got, "$1.23") {
+		t.Errorf("expected '$1.23', got: %q", got)
+	}
+}
+
 // parseSession tests
 
 func TestParseSession_Empty(t *testing.T) {

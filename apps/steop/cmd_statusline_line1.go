@@ -183,9 +183,11 @@ func segContextBar(cw *SessionContextWindow, noColor bool) string {
 // segRateCost builds the rate-limit or cost segment. Returns "" when neither
 // is available.
 func segRateCost(s *Session, noColor bool) string {
-	if s.RateLimits != nil && s.RateLimits.FiveHour != nil &&
-		s.RateLimits.FiveHour.UsedPercentage != nil {
-		return segRateLimits(s.RateLimits, noColor)
+	// Some plans have only one window (e.g. weekly, no 5h): show what is there.
+	if s.RateLimits != nil {
+		if seg := segRateLimits(s.RateLimits, noColor); seg != "" {
+			return seg
+		}
 	}
 	if s.Cost != nil && s.Cost.TotalCostUSD != nil && *s.Cost.TotalCostUSD != 0 {
 		return wrap(fmt.Sprintf("$%.2f", *s.Cost.TotalCostUSD), statuslineBrightYellow, noColor)
