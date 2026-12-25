@@ -131,6 +131,9 @@ func runStatusline(args []string) {
 	}
 	fmt.Println(line2)
 
+	// Best-effort: keep the latest context window size for `steop context`.
+	saveContext(c, sess)
+
 	// Best-effort, off the critical path: publish a throttled telemetry
 	// snapshot to the mesh. Runs after both lines are printed and swallows
 	// every error so it can never affect what the user sees.

@@ -25,7 +25,7 @@ func main() {
 	parseGlobalFlags()
 
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: steop <hook|state|storage|session|status|statusline|monitor|inspect|mailbox|send|identity|db|version> ...")
+		fmt.Fprintln(os.Stderr, "usage: steop <hook|state|storage|session|status|statusline|context|monitor|inspect|mailbox|send|identity|db|version> ...")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -41,6 +41,8 @@ func main() {
 		runStatus(os.Args[2:])
 	case "statusline":
 		runStatusline(os.Args[2:])
+	case "context":
+		runContext(os.Args[2:])
 	case "monitor", "inspect":
 		runMonitor(os.Args[2:])
 	case "mailbox":

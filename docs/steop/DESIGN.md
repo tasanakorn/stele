@@ -290,3 +290,10 @@ See [smoke-tests.md](smoke-tests.md) for curl sequences that exercise the stele-
 - Local DB logs and stele mailbox are append-only with no TTL. Mailbox rows stay in the table after archive (for audit); rows accumulate until manually pruned.
 - The server only validates that the composite `id` parses into the expected number of segments. It does not validate that `host` looks like a hostname or that `project_dir` is absolute. Clients must take care.
 - `PermissionRequest` handler is observe-only.
+
+## Context window size per session (v0.22.0)
+
+`steop statusline` saves the latest context window reading of each session in `steop_storage_session`, key `context:latest`:
+`{used_tokens, window_size, used_percentage, model, session_name}` ;  the time is the row's `updated_at`. There is no schema change.
+It writes only when the value changed, never creates the database, and removes the reading when Claude Code sends no numbers
+(right after a compaction). Read it with `steop context [--json] [--all]`, largest first ;  by default only active sessions.

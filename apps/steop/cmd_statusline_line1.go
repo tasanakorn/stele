@@ -19,6 +19,7 @@ import (
 
 type Session struct {
 	SessionID     string                `json:"session_id,omitempty"`
+	SessionName   string                `json:"session_name,omitempty"`
 	Model         *SessionModel         `json:"model,omitempty"`
 	Workspace     *SessionWorkspace     `json:"workspace,omitempty"`
 	ContextWindow *SessionContextWindow `json:"context_window,omitempty"`
@@ -36,8 +37,17 @@ type SessionWorkspace struct {
 }
 
 type SessionContextWindow struct {
-	UsedPercentage    *float64 `json:"used_percentage,omitempty"`
-	ContextWindowSize *int64   `json:"context_window_size,omitempty"`
+	UsedPercentage    *float64      `json:"used_percentage,omitempty"`
+	ContextWindowSize *int64        `json:"context_window_size,omitempty"`
+	CurrentUsage      *SessionUsage `json:"current_usage,omitempty"`
+}
+
+// SessionUsage is the token usage of the last API call. Its three input
+// counts together are the size of the context.
+type SessionUsage struct {
+	InputTokens              int64 `json:"input_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
 }
 
 type SessionRateLimits struct {
