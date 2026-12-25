@@ -118,6 +118,37 @@ impl StylosClient {
         }
     }
 
+    /// Enumerate every reachable node in the realm by GET-ing `…/*/info` and
+    /// collecting each node's info JSON. Only live, reachable nodes reply, so
+    /// the returned set is the active-node list. Replies that fail to parse are
+    /// skipped.
+    pub async fn list_nodes(&self) -> Result<Vec<serde_json::Value>, String> {
+        let key = format!("stylos/{}/stele/*/info", self.realm);
+        let replies = self
+            .session
+            .get(&key)
+            .timeout(QUERY_TIMEOUT)
+            .target(QueryTarget::All)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let mut nodes = Vec::new();
+        while let Ok(reply) = replies.recv_async().await {
+            let sample = match reply.into_result() {
+                Ok(s) => s,
+                Err(_) => continue,
+            };
+            let s = match sample.payload().try_to_string() {
+                Ok(s) => s.into_owned(),
+                Err(_) => continue,
+            };
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&s) {
+                nodes.push(v);
+            }
+        }
+        Ok(nodes)
+    }
+
     /// Issue one `mailbox/<leaf>` GET with `request` as the JSON payload and
     /// return the parsed JSON reply.
     pub async fn query_leaf(

@@ -4,3 +4,5 @@ pub mod info;
 #[cfg(feature = "mail")]
 pub mod mail;
 pub mod memory;
+#[cfg(feature = "mail")]
+pub mod stylos;
