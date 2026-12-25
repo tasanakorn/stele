@@ -28,7 +28,7 @@ Steop has three layers:
 
 3. **Local SQLite database** — session/project/phase/storage/log state lives in `~/.local/share/steop/steop.db` (override via `$STEOP_DB`). Every hook reads and writes this database directly via `internal/store`. See [local-storage.md](local-storage.md) for path resolution, schema, pragmas, and error policy.
 
-4. **Stele server API** (`/api/v1/steop/*`) — cross-agent surface only. Retained methods: `steop.mailbox.*` and `steop.notify`. The `steop_mailbox` table lives on `stele-server` alongside the existing `memories`, `entities`, `relations` tables. Session, state, storage, and log surfaces moved to the local database at v0.16.0 per [PRD-020](../prd/prd-020-steop-local-backend.md).
+4. **Stele server API** (`/api/v1/steop/*`) — cross-agent surface only. Retained methods: `steop.mailbox.*`, `steop.notify`, and `steop.telemetry` (v0.21.0, publish-only to the stylos mesh). The `steop_mailbox` table lives on `stele-server` alongside the existing `memories`, `entities`, `relations` tables. Session, state, storage, and log surfaces moved to the local database at v0.16.0 per [PRD-020](../prd/prd-020-steop-local-backend.md).
 
 ```
 Claude Code lifecycle
@@ -197,9 +197,12 @@ Every method is `POST /api/v1/steop/<method>` with `Content-Type: application/js
 
 #### Notifications
 
-| Method         | Body                                        | Returns    |
-| -------------- | ------------------------------------------- | ---------- |
-| `steop.notify` | `{title?, body?, subtitle?, sound?=false}`  | `{}` / 501 |
+| Method            | Body                                        | Returns          |
+| ----------------- | ------------------------------------------- | ---------------- |
+| `steop.notify`    | `{title?, body?, subtitle?, sound?=false}`  | `{}` / 501       |
+| `steop.telemetry` | statusline payload verbatim (`{session_id, …, rate_limits?, cost?, context_window?}`) | 204 / 400 / 501 |
+
+`steop.telemetry` (v0.21.0, [PRD-028](../prd/prd-028-statusline-telemetry-stylos.md)) is publish-only: the server `put`s the body onto the stylos mesh at `stylos/{realm}/stele/{instance}/telemetry/{session_id}` on the client's behalf. Emitted by `steop statusline`, throttled per session; never persisted.
 
 Unchanged from v0.5 semantics. No identity fields (notifications are local to the server host).
 
@@ -287,3 +290,10 @@ See [smoke-tests.md](smoke-tests.md) for curl sequences that exercise the stele-
 - Local DB logs and stele mailbox are append-only with no TTL. Mailbox rows stay in the table after archive (for audit); rows accumulate until manually pruned.
 - The server only validates that the composite `id` parses into the expected number of segments. It does not validate that `host` looks like a hostname or that `project_dir` is absolute. Clients must take care.
 - `PermissionRequest` handler is observe-only.
+
+## Context window size per session (v0.22.0)
+
+`steop statusline` saves the latest context window reading of each session in `steop_storage_session`, key `context:latest`:
+`{used_tokens, window_size, used_percentage, model, session_name}` ;  the time is the row's `updated_at`. There is no schema change.
+It writes only when the value changed, never creates the database, and removes the reading when Claude Code sends no numbers
+(right after a compaction). Read it with `steop context [--json] [--all]`, largest first ;  by default only active sessions.

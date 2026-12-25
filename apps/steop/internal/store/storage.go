@@ -136,3 +136,32 @@ func (d *DB) StorageList(ctx context.Context, id Identity) ([]BlobListItem, erro
 	}
 	return out, rows.Err()
 }
+
+// SessionBlob is one key's value in one session, with the session's state.
+type SessionBlob struct {
+	Blob
+	State string // "" when the session row is missing
+}
+
+// StorageAcrossSessions returns the value of one key for every session that
+// has it.
+func (d *DB) StorageAcrossSessions(ctx context.Context, key string) ([]SessionBlob, error) {
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT b.host, b.project_dir, b.session_id, b.content, b.created_at, b.updated_at, COALESCE(s.state, '')
+		 FROM steop_storage_session b
+		 LEFT JOIN steop_sessions s USING (host, project_dir, session_id)
+		 WHERE b.key=? ORDER BY b.updated_at DESC`, key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SessionBlob
+	for rows.Next() {
+		b := SessionBlob{Blob: Blob{Key: key}}
+		if err := rows.Scan(&b.Host, &b.ProjectDir, &b.SessionID, &b.Content, &b.CreatedAt, &b.UpdatedAt, &b.State); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}

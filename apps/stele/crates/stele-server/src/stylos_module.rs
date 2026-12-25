@@ -65,6 +65,23 @@ pub struct StylosStatusSource {
 }
 
 impl StylosStatusSource {
+    /// PRD-028: publish a session telemetry snapshot to the mesh under
+    /// `stylos/{realm}/stele/{instance}/telemetry/{session_id}`. Last-value,
+    /// droppable (`CongestionControl::Drop`) — telemetry must never block the
+    /// session on a slow link. `body` is the already-serialized JSON payload.
+    pub async fn publish_telemetry(&self, session_id: &str, body: &[u8]) -> Result<(), String> {
+        let key = format!(
+            "stylos/{}/stele/{}/telemetry/{}",
+            self.realm, self.instance, session_id
+        );
+        self.session
+            .put(&key, body.to_vec())
+            .encoding(Encoding::APPLICATION_JSON)
+            .congestion_control(CongestionControl::Drop)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
     pub async fn to_health(&self) -> StylosHealth {
         let info = self.session.info();
         let zid = info.zid().await.to_string();

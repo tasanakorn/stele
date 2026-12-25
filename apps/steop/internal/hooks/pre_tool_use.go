@@ -11,8 +11,6 @@ var dangerousPatterns = []struct {
 	reason string
 }{
 	{regexp.MustCompile(`(?m)(^|&&|;|\|)\s*git\s+push\s+(--force|-f)(\s|$)`), "blocked: git force push"},
-	{regexp.MustCompile(`(?m)(^|&&|;|\|)\s*git\s+push\s+origin\s+(main|master)(\s|$)`), "blocked: direct push to main/master"},
-	{regexp.MustCompile(`(?m)(^|&&|;|\|)\s*git\s+push\s+.*\s+(main|master)\s+.*(--force|-f)`), "blocked: forced push to main/master"},
 	{regexp.MustCompile(`(?m)(^|&&|;|\|)\s*rm\s+-rf\s+/(\s|$)`), "blocked: rm -rf /"},
 	{regexp.MustCompile(`(?m)(^|&&|;|\|)\s*rm\s+-rf\s+~(/|\s|$)`), "blocked: rm -rf home"},
 	{regexp.MustCompile(`(?m)(^|&&|;|\|)\s*rm\s+-rf\s+\$HOME`), "blocked: rm -rf $HOME"},

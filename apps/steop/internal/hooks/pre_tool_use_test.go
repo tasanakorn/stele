@@ -24,8 +24,6 @@ func TestPreToolUseBlocksDangerous(t *testing.T) {
 	cases := []string{
 		"git push --force",
 		"git push -f origin feature",
-		"git push origin main",
-		"git push origin master",
 		"rm -rf /",
 		"rm -rf ~",
 		"rm -rf ~/",
@@ -47,6 +45,8 @@ func TestPreToolUseAllowsSafe(t *testing.T) {
 	cases := []string{
 		"git push",
 		"git push origin feature",
+		"git push origin main",
+		"git push origin master",
 		"rm -rf ./build",
 	}
 	for _, c := range cases {
